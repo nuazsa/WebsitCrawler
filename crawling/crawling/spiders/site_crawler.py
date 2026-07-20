@@ -48,6 +48,9 @@ class SiteCrawlerSpider(CrawlSpider):
         if not isinstance(response, scrapy.http.HtmlResponse):
             return
 
+        if self.max_pages and self.pages_crawled >= self.max_pages:
+            return
+
         self.pages_crawled += 1
 
         soup = BeautifulSoup(response.text, "html.parser")

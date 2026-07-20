@@ -601,3 +601,146 @@ button:disabled {
     transform: translateY(0);
   }
 }
+
+/* ── File exists warning ─────────────────────────────────────────────────── */
+.file-exists-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border: 1px solid #fbbf24;
+  border-radius: 14px;
+  background: #fffbeb;
+  color: #92400e;
+  padding: 12px 14px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  animation: cardIn 0.2s ease both;
+}
+
+.file-exists-warning svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: #d97706;
+}
+
+/* ── Output card wrapper (for delete button overlay) ─────────────────────── */
+.output-card-wrapper {
+  position: relative;
+}
+
+.output-card-wrapper .output-card {
+  padding-right: 44px; /* space for delete button */
+}
+
+.delete-btn {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.delete-btn:hover {
+  background: var(--danger-bg);
+  border-color: #fca5a5;
+  color: var(--danger);
+}
+
+/* ── Delete confirmation modal ───────────────────────────────────────────── */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(4px);
+  padding: 16px;
+  animation: fadeIn 0.18s ease both;
+}
+
+.modal-box {
+  width: min(440px, 100%);
+  border: 1px solid rgba(255, 255, 255, 0.74);
+  border-radius: 24px;
+  background: #fff;
+  box-shadow: 0 32px 80px rgba(15, 23, 42, 0.22);
+  padding: 32px;
+  text-align: center;
+  animation: modalIn 0.22s ease both;
+}
+
+.modal-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 18px;
+  background: var(--danger-bg);
+  color: var(--danger);
+  margin-bottom: 18px;
+}
+
+.modal-box h3 {
+  margin: 0 0 10px;
+  font-size: 20px;
+  letter-spacing: -0.03em;
+}
+
+.modal-box p {
+  margin: 0 0 24px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.modal-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.modal-actions .secondary-button,
+.modal-actions .modal-danger-btn {
+  flex: 1;
+  min-height: 44px;
+  font-size: 14px;
+}
+
+.modal-danger-btn {
+  gap: 8px;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@keyframes modalIn {
+  from { opacity: 0; transform: scale(0.94) translateY(12px); }
+  to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.file-exists-warning.shake {
+  animation: shake 0.4s ease both;
+}
+
+@keyframes shake {
+  0%   { transform: translateX(0); }
+  20%  { transform: translateX(-7px); }
+  40%  { transform: translateX(7px); }
+  60%  { transform: translateX(-5px); }
+  80%  { transform: translateX(4px); }
+  100% { transform: translateX(0); }
+}

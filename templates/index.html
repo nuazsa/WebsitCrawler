@@ -41,7 +41,9 @@
             method="post"
             action="{{ url_for('crawl') }}"
             data-start-url="{{ url_for('crawl_start') }}"
-            data-cancel-url-template="{{ url_for('crawl_cancel', job_id='__JOB_ID__') }}">
+            data-cancel-url-template="{{ url_for('crawl_cancel', job_id='__JOB_ID__') }}"
+            data-check-url="{{ url_for('check_output_exists') }}"
+            data-delete-url-template="/outputs/__FILENAME__">
         <div class="panel-header">
           <div>
             <p class="eyebrow">Konfigurasi</p>
@@ -81,6 +83,10 @@
           <input id="outputName" type="text" name="output_name" value="crawler_output.jsonl" required>
           <small>Ekstensi file akan mengikuti pilihan Output Format.</small>
         </label>
+        <div id="fileExistsWarning" class="file-exists-warning" hidden>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <span>File <strong id="fileExistsName"></strong> sudah ada. Menjalankan crawler akan <strong>menimpa</strong> file tersebut.</span>
+        </div>
 
         <div class="button-row">
           <button id="runButton" class="primary-button" type="submit">
@@ -113,19 +119,27 @@
 
         <div id="outputList" class="output-list" {% if not outputs %}hidden{% endif %}>
           {% for output in outputs %}
-            <a class="output-card {% if selected_file == output.name %}active{% endif %} {% if output.is_running %}running{% endif %}"
-               href="{{ url_for('index', file=output.name) }}"
-               data-file-name="{{ output.name }}">
-              <div>
-                <strong>{{ output.name }}</strong>
-                <span>{{ output.modified_at }}</span>
-              </div>
-              <div class="output-meta">
-                <span>{{ output.rows }} rows</span>
-                <span>{{ output.size_kb }} KB</span>
-                <span class="format-pill">{{ output.format }}</span>
-              </div>
-            </a>
+            <div class="output-card-wrapper">
+              <a class="output-card {% if selected_file == output.name %}active{% endif %} {% if output.is_running %}running{% endif %}"
+                 href="{{ url_for('index', file=output.name) }}"
+                 data-file-name="{{ output.name }}">
+                <div>
+                  <strong>{{ output.name }}</strong>
+                  <span>{{ output.modified_at }}</span>
+                </div>
+                <div class="output-meta">
+                  <span>{{ output.rows }} rows</span>
+                  <span>{{ output.size_kb }} KB</span>
+                  <span class="format-pill">{{ output.format }}</span>
+                </div>
+              </a>
+              {% if not output.is_running %}
+                <button class="delete-btn" type="button" title="Hapus file" data-file-name="{{ output.name }}"
+                        onclick="confirmDelete(event, '{{ output.name }}')">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+                </button>
+              {% endif %}
+            </div>
           {% endfor %}
         </div>
 
@@ -183,6 +197,24 @@
     </section>
   </main>
 
+  <!-- Modal konfirmasi hapus -->
+  <div id="deleteModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="deleteModalTitle">
+    <div class="modal-box">
+      <div class="modal-icon">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+      </div>
+      <h3 id="deleteModalTitle">Hapus File Output?</h3>
+      <p>File <strong id="deleteModalFileName"></strong> akan dihapus secara permanen beserta file log-nya. Tindakan ini tidak bisa dibatalkan.</p>
+      <div class="modal-actions">
+        <button id="deleteCancelBtn" class="secondary-button" type="button" onclick="closeDeleteModal()">Batal</button>
+        <button id="deleteConfirmBtn" class="danger-button modal-danger-btn" type="button">
+          <span class="button-spinner danger-spinner" aria-hidden="true"></span>
+          <span class="button-label">Ya, Hapus</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <script>
     const crawlerForm = document.getElementById('crawlerForm')
     const runButton = document.getElementById('runButton')
@@ -205,11 +237,18 @@
     const rawLink = document.getElementById('rawLink')
     const downloadLink = document.getElementById('downloadLink')
     const toast = document.getElementById('toast')
+    const fileExistsWarning = document.getElementById('fileExistsWarning')
+    const fileExistsName = document.getElementById('fileExistsName')
+    const deleteModal = document.getElementById('deleteModal')
+    const deleteModalFileName = document.getElementById('deleteModalFileName')
+    const deleteConfirmBtn = document.getElementById('deleteConfirmBtn')
 
     const supportedExtensions = ['jsonl', 'json', 'csv', 'txt']
     let activeJobId = {{ (running_job.id if running_job else '')|tojson }}
     let selectedFile = {{ (selected_file or '')|tojson }}
     let pollTimer = null
+    let checkTimer = null
+    let pendingDeleteFile = null
 
     function escapeHtml(value) {
       return String(value ?? '')
@@ -265,6 +304,9 @@
       outputList.hidden = false
 
       outputs.forEach((output) => {
+        const wrapper = document.createElement('div')
+        wrapper.className = 'output-card-wrapper'
+
         const item = document.createElement('a')
         item.href = `/?file=${encodeURIComponent(output.name)}`
         item.dataset.fileName = output.name
@@ -280,7 +322,20 @@
             <span class="format-pill">${escapeHtml(output.format || '')}</span>
           </div>
         `
-        outputList.appendChild(item)
+        wrapper.appendChild(item)
+
+        if (!output.is_running) {
+          const deleteBtn = document.createElement('button')
+          deleteBtn.className = 'delete-btn'
+          deleteBtn.type = 'button'
+          deleteBtn.title = 'Hapus file'
+          deleteBtn.dataset.fileName = output.name
+          deleteBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`
+          deleteBtn.addEventListener('click', (e) => confirmDelete(e, output.name))
+          wrapper.appendChild(deleteBtn)
+        }
+
+        outputList.appendChild(wrapper)
       })
     }
 
@@ -361,12 +416,129 @@
       }
     }
 
+    // ── Cek apakah nama file sudah ada ──────────────────────────────────────
+    async function checkFileExists(name) {
+      if (!name) { fileExistsWarning.hidden = true; return }
+      try {
+        const url = new URL(crawlerForm.dataset.checkUrl, location.href)
+        url.searchParams.set('name', name)
+        const res = await fetch(url)
+        const data = await res.json()
+        if (data.ok && data.exists) {
+          fileExistsName.textContent = name
+          fileExistsWarning.hidden = false
+        } else {
+          fileExistsWarning.hidden = true
+        }
+      } catch { fileExistsWarning.hidden = true }
+    }
+
+    outputName.addEventListener('input', () => {
+      window.clearTimeout(checkTimer)
+      checkTimer = window.setTimeout(() => {
+        setOutputExtension()
+        checkFileExists(outputName.value.trim())
+      }, 400)
+    })
+
+    outputFormat.addEventListener('change', () => {
+      setOutputExtension()
+      checkFileExists(outputName.value.trim())
+    })
+
+    // ── Delete modal ─────────────────────────────────────────────────────────
+    function confirmDelete(event, filename) {
+      event.preventDefault()
+      event.stopPropagation()
+      pendingDeleteFile = filename
+      deleteModalFileName.textContent = filename
+      deleteConfirmBtn.disabled = false
+      deleteConfirmBtn.classList.remove('is-loading')
+      deleteConfirmBtn.querySelector('.button-label').textContent = 'Ya, Hapus'
+      deleteModal.hidden = false
+    }
+
+    function closeDeleteModal() {
+      deleteModal.hidden = true
+      pendingDeleteFile = null
+    }
+
+    deleteModal.addEventListener('click', (e) => {
+      if (e.target === deleteModal) closeDeleteModal()
+    })
+
+    deleteConfirmBtn.addEventListener('click', async () => {
+      if (!pendingDeleteFile) return
+      const filename = pendingDeleteFile
+      deleteConfirmBtn.disabled = true
+      deleteConfirmBtn.classList.add('is-loading')
+      deleteConfirmBtn.querySelector('.button-label').textContent = 'Menghapus...'
+
+      try {
+        const deleteUrl = crawlerForm.dataset.deleteUrlTemplate.replace('__FILENAME__', encodeURIComponent(filename))
+        const res = await fetch(deleteUrl, {
+          method: 'DELETE',
+          headers: { 'Accept': 'application/json' },
+        })
+        const data = await res.json()
+        closeDeleteModal()
+
+        if (!res.ok || !data.ok) throw new Error(data.message || 'Gagal menghapus file.')
+
+        showToast(data.message, 'success')
+
+        // Jika file yang dihapus sedang dipilih, reset preview
+        if (selectedFile === filename) {
+          selectedFile = ''
+          previewTitle.textContent = 'Pilih file output'
+          previewStatus.textContent = 'Jalankan crawler atau pilih file output untuk melihat preview.'
+          previewActions.hidden = true
+          renderPreview([])
+          history.replaceState(null, '', '/')
+        }
+
+        // Refresh daftar output
+        const statusRes = await fetch('/outputs', { headers: { 'Accept': 'application/json' } })
+        const statusData = await statusRes.json()
+        if (statusData.ok) renderOutputs(statusData.outputs)
+
+        // Periksa ulang apakah nama output di form masih ada
+        checkFileExists(outputName.value.trim())
+      } catch (error) {
+        closeDeleteModal()
+        showToast(error.message || 'Gagal menghapus file.', 'error')
+      }
+    })
+
+    // ── Submit form ──────────────────────────────────────────────────────────
     crawlerForm.addEventListener('submit', async (event) => {
       event.preventDefault()
 
       window.clearTimeout(pollTimer)
       setOutputExtension()
+
+      // Validasi: cek dulu apakah file sudah ada sebelum memulai crawler
+      const currentName = outputName.value.trim()
+      try {
+        const checkUrl = new URL(crawlerForm.dataset.checkUrl, location.href)
+        checkUrl.searchParams.set('name', currentName)
+        const checkRes = await fetch(checkUrl)
+        const checkData = await checkRes.json()
+
+        if (checkData.ok && checkData.exists) {
+          // Tampilkan warning dan shake, batalkan submit
+          fileExistsName.textContent = currentName
+          fileExistsWarning.hidden = false
+          fileExistsWarning.classList.remove('shake')
+          void fileExistsWarning.offsetWidth // trigger reflow untuk re-animate
+          fileExistsWarning.classList.add('shake')
+          showToast(`File "${currentName}" sudah ada. Ganti nama file atau hapus file lama terlebih dahulu.`, 'error')
+          return
+        }
+      } catch { /* jaringan error, lanjutkan saja */ }
+
       setRunningState(true)
+      fileExistsWarning.hidden = true
       previewTitle.textContent = 'Menjalankan crawler...'
       previewStatus.textContent = 'Menyiapkan proses crawler dan file output.'
       renderPreview([])
@@ -425,9 +597,12 @@
       }
     })
 
-    outputFormat.addEventListener('change', setOutputExtension)
-    outputName.addEventListener('blur', setOutputExtension)
+    outputName.addEventListener('blur', () => {
+      setOutputExtension()
+      checkFileExists(outputName.value.trim())
+    })
     setOutputExtension()
+    checkFileExists(outputName.value.trim())
 
     if (activeJobId) {
       setRunningState(true)

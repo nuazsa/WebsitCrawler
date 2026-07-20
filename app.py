@@ -581,6 +581,36 @@ def outputs_status():
     return jsonify({"ok": True, "outputs": list_outputs()})
 
 
+@app.get("/outputs/check")
+def check_output_exists():
+    name = request.args.get("name", "").strip()
+    if not name:
+        return jsonify({"ok": False, "message": "Nama file tidak boleh kosong."}), 400
+    file_path = OUTPUT_ROOT / name
+    return jsonify({"ok": True, "exists": file_path.exists()})
+
+
+@app.delete("/outputs/<path:filename>")
+def delete_output(filename: str):
+    running_job = find_running_job_by_output(filename)
+    if running_job:
+        return jsonify({"ok": False, "message": "Tidak bisa menghapus file yang sedang digunakan oleh crawler aktif."}), 409
+
+    file_path = OUTPUT_ROOT / filename
+    if not file_path.exists():
+        return jsonify({"ok": False, "message": "File tidak ditemukan."}), 404
+
+    log_path = OUTPUT_ROOT / f"{file_path.stem}.log"
+    try:
+        file_path.unlink()
+        if log_path.exists():
+            log_path.unlink()
+    except OSError as exc:
+        return jsonify({"ok": False, "message": f"Gagal menghapus file: {exc}"}), 500
+
+    return jsonify({"ok": True, "message": f"File {filename} berhasil dihapus."})
+
+
 @app.get("/outputs/<path:filename>")
 def download_output(filename: str):
     return send_from_directory(OUTPUT_ROOT, filename, as_attachment=True)
